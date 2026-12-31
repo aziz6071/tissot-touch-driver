@@ -50,12 +50,18 @@ jobs:
             Sort-Object Name -Descending |
             Select-Object -First 1).Name
 
+          $kmdfInc = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+
+          $kmdfLib = (Get-ChildItem "$kitRoot\Lib\wdf\kmdf\arm64" -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName "wdfldr.lib") } |
+            Sort-Object Name -Descending |
+            Select-Object -First 1).Name
+
           if (-not $kmVer)     { throw "km\ntddk.h tidak ditemukan" }
           if (-not $sharedVer) { throw "shared\ntdef.h tidak ditemukan" }
           if (-not $ucrtVer)   { throw "ucrt\corecrt.h tidak ditemukan" }
           if (-not $libVer)    { throw "km\arm64\ntoskrnl.lib tidak ditemukan" }
-
-          $kmdf = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+          if (-not $kmdfLib)   { throw "wdfldr.lib ARM64 tidak ditemukan di $kitRoot\Lib\wdf\kmdf\arm64" }
 
           $clItem = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Filter "cl.exe" -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match '\\Hostx64\\arm64\\cl\.exe$' } |
@@ -70,7 +76,8 @@ jobs:
           $link   = Join-Path $clItem.DirectoryName "link.exe"
           $vcRoot = Split-Path (Split-Path (Split-Path $clItem.DirectoryName))
 
-          Write-Host "KM: $kmVer | SHARED: $sharedVer | UCRT: $ucrtVer | LIB: $libVer | KMDF: $kmdf"
+          Write-Host "KM: $kmVer | SHARED: $sharedVer | UCRT: $ucrtVer | LIB: $libVer"
+          Write-Host "KMDF INC: $kmdfInc | KMDF LIB: $kmdfLib"
           Write-Host "VCROOT: $vcRoot"
           Write-Host "CL:     $cl"
 
@@ -78,12 +85,11 @@ jobs:
           $out = "out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
 
-          # km\crt WAJIB di urutan pertama agar _CRTIMP_ALT terdefinisi dengan benar
           & $cl /nologo /c /kernel /D_ARM64_ /DARM64 /W3 `
             /I"$kitRoot\Include\$kmVer\km\crt" `
             /I"$kitRoot\Include\$kmVer\km" `
             /I"$kitRoot\Include\$sharedVer\shared" `
-            /I"$kitRoot\Include\wdf\kmdf\$kmdf" `
+            /I"$kitRoot\Include\wdf\kmdf\$kmdfInc" `
             /I"$vcRoot\include" `
             /I"$kitRoot\Include\$ucrtVer\ucrt" `
             "$src\tissot_touch.c" "$src\tissot_hw.c" `
@@ -94,7 +100,7 @@ jobs:
           & $link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:FxDriverEntry /MACHINE:ARM64 `
             /LIBPATH:"$vcRoot\lib\arm64" `
             /LIBPATH:"$kitRoot\Lib\$libVer\km\arm64" `
-            /LIBPATH:"$kitRoot\Lib\wdf\kmdf\arm64\$kmdf" `
+            /LIBPATH:"$kitRoot\Lib\wdf\kmdf\arm64\$kmdfLib" `
             ntoskrnl.lib hal.lib wdfldr.lib wdfdriverentry.lib `
             "$out\tissot_touch.obj" "$out\tissot_hw.obj" `
             /OUT:"$out\tissot_touch.sys"
