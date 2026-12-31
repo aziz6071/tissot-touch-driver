@@ -78,13 +78,14 @@ jobs:
           $out = "out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
 
+          # km\crt WAJIB di urutan pertama agar _CRTIMP_ALT terdefinisi dengan benar
           & $cl /nologo /c /kernel /D_ARM64_ /DARM64 /W3 `
-            /I"$vcRoot\include" `
+            /I"$kitRoot\Include\$kmVer\km\crt" `
             /I"$kitRoot\Include\$kmVer\km" `
             /I"$kitRoot\Include\$sharedVer\shared" `
-            /I"$kitRoot\Include\$kmVer\km\crt" `
-            /I"$kitRoot\Include\$ucrtVer\ucrt" `
             /I"$kitRoot\Include\wdf\kmdf\$kmdf" `
+            /I"$vcRoot\include" `
+            /I"$kitRoot\Include\$ucrtVer\ucrt" `
             "$src\tissot_touch.c" "$src\tissot_hw.c" `
             /Fo:"$out\"
 
