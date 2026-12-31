@@ -3,7 +3,6 @@
 #include <ntddk.h>
 #include <wdf.h>
 #include <spb.h>
-#include <resrc.h>
 
 #define FTS_I2C_ADDR            0x38
 #define FTS_REG_TD_STATUS       0x02
