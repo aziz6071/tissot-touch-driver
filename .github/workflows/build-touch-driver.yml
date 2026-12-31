@@ -30,7 +30,7 @@ jobs:
         run: |
           $kitRoot = "C:\Program Files (x86)\Windows Kits\10"
 
-          # Pilih versi Windows Kits yang BENAR-BENAR punya km\ntddk.h (mis. 10.0.22621.0)
+          # Pilih versi Windows Kits yang punya km\ntddk.h
           $ver = (Get-ChildItem "$kitRoot\Include" -Directory |
             Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "km\ntddk.h")) } |
             Sort-Object Name -Descending |
@@ -52,19 +52,23 @@ jobs:
             throw "Compiler MSVC ARM64 (Hostx64\arm64\cl.exe) tidak ditemukan di runner."
           }
 
-          $cl   = $clItem.FullName
-          $link = Join-Path $clItem.DirectoryName "link.exe"
+          $cl     = $clItem.FullName
+          $link   = Join-Path $clItem.DirectoryName "link.exe"
+          $vcRoot = Split-Path (Split-Path (Split-Path $clItem.DirectoryName))  # ...\VC\Tools\MSVC\<ver>
 
-          Write-Host "Kit: $kitRoot | WDK: $ver | KMDF: $kmdf"
-          Write-Host "CL:  $cl"
+          Write-Host "Kit:    $kitRoot | WDK: $ver | KMDF: $kmdf"
+          Write-Host "VCROOT: $vcRoot"
+          Write-Host "CL:     $cl"
 
           $src = "windows\drivers\tissot_touch_src"
           $out = "out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
 
           & $cl /nologo /c /kernel /D_ARM64_ /DARM64 /W3 `
+            /I"$vcRoot\include" `
             /I"$kitRoot\Include\$ver\km" `
             /I"$kitRoot\Include\$ver\shared" `
+            /I"$kitRoot\Include\$ver\km\crt" `
             /I"$kitRoot\Include\wdf\kmdf\$kmdf" `
             "$src\tissot_touch.c" "$src\tissot_hw.c" `
             /Fo:"$out\"
@@ -72,6 +76,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Compile gagal dengan exit code $LASTEXITCODE" }
 
           & $link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:FxDriverEntry /MACHINE:ARM64 `
+            /LIBPATH:"$vcRoot\lib\arm64" `
             /LIBPATH:"$kitRoot\Lib\$ver\km\arm64" `
             /LIBPATH:"$kitRoot\Lib\wdf\kmdf\arm64\$kmdf" `
             ntoskrnl.lib hal.lib wdfldr.lib wdfdriverentry.lib `
