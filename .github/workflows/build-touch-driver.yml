@@ -29,7 +29,17 @@ jobs:
         shell: pwsh
         run: |
           $kitRoot = "C:\Program Files (x86)\Windows Kits\10"
-          $ver  = (Get-ChildItem "$kitRoot\Include" -Directory | Where-Object { $_.Name -match '^10\.0\.' } | Sort-Object Name -Descending | Select-Object -First 1).Name
+
+          # Pilih versi Windows Kits yang BENAR-BENAR punya km\ntddk.h (mis. 10.0.22621.0)
+          $ver = (Get-ChildItem "$kitRoot\Include" -Directory |
+            Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "km\ntddk.h")) } |
+            Sort-Object Name -Descending |
+            Select-Object -First 1).Name
+
+          if (-not $ver) {
+            throw "Folder WDK km\ntddk.h tidak ditemukan di $kitRoot\Include"
+          }
+
           $kmdf = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
 
           # Cari compiler MSVC ARM64 secara otomatis
@@ -45,14 +55,14 @@ jobs:
           $cl   = $clItem.FullName
           $link = Join-Path $clItem.DirectoryName "link.exe"
 
-          Write-Host "Kit: $kitRoot | SDK: $ver | KMDF: $kmdf"
+          Write-Host "Kit: $kitRoot | WDK: $ver | KMDF: $kmdf"
           Write-Host "CL:  $cl"
 
           $src = "windows\drivers\tissot_touch_src"
           $out = "out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
 
-          & $cl /nologo /c /kernel /D_ARM64_ /DARM64 /D_KERNEL_MODE /W3 `
+          & $cl /nologo /c /kernel /D_ARM64_ /DARM64 /W3 `
             /I"$kitRoot\Include\$ver\km" `
             /I"$kitRoot\Include\$ver\shared" `
             /I"$kitRoot\Include\wdf\kmdf\$kmdf" `
