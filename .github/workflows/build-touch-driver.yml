@@ -12,8 +12,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Visual Studio & WDK
+      - name: Setup Visual Studio
         uses: microsoft/setup-msbuild@v2
+
+      - name: Install Windows Driver Kit (WDK)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Windows Kits\10\Include\wdf\kmdf")) {
+            Write-Host "WDK belum ada, meng-install via winget..."
+            winget install --id Microsoft.WindowsWDK.10.0.22621 --exact --silent --accept-package-agreements --accept-source-agreements
+          } else {
+            Write-Host "WDK sudah ter-install."
+          }
 
       - name: Locate WDK and Compile ARM64 Driver
         shell: pwsh
@@ -22,7 +32,7 @@ jobs:
           $ver  = (Get-ChildItem "$kitRoot\Include" -Directory | Where-Object { $_.Name -match '^10\.0\.' } | Sort-Object Name -Descending | Select-Object -First 1).Name
           $kmdf = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
 
-          # Cari compiler MSVC ARM64 secara otomatis (tidak hardcode 2022\Enterprise)
+          # Cari compiler MSVC ARM64 secara otomatis
           $clItem = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Filter "cl.exe" -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match '\\Hostx64\\arm64\\cl\.exe$' } |
             Sort-Object FullName -Descending |
