@@ -30,15 +30,27 @@ jobs:
         run: |
           $kitRoot = "C:\Program Files (x86)\Windows Kits\10"
 
-          # Pilih versi Windows Kits yang punya km\ntddk.h
-          $ver = (Get-ChildItem "$kitRoot\Include" -Directory |
+          # Cari versi untuk km\ntddk.h (WDK)
+          $kmVer = (Get-ChildItem "$kitRoot\Include" -Directory |
             Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "km\ntddk.h")) } |
             Sort-Object Name -Descending |
             Select-Object -First 1).Name
 
-          if (-not $ver) {
-            throw "Folder WDK km\ntddk.h tidak ditemukan di $kitRoot\Include"
-          }
+          # Cari versi untuk shared\ntdef.h (SDK)
+          $sharedVer = (Get-ChildItem "$kitRoot\Include" -Directory |
+            Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "shared\ntdef.h")) } |
+            Sort-Object Name -Descending |
+            Select-Object -First 1).Name
+
+          # Cari versi untuk km\arm64\ntoskrnl.lib (Lib WDK)
+          $libVer = (Get-ChildItem "$kitRoot\Lib" -Directory |
+            Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "km\arm64\ntoskrnl.lib")) } |
+            Sort-Object Name -Descending |
+            Select-Object -First 1).Name
+
+          if (-not $kmVer)     { throw "km\ntddk.h tidak ditemukan" }
+          if (-not $sharedVer) { throw "shared\ntdef.h tidak ditemukan" }
+          if (-not $libVer)    { throw "km\arm64\ntoskrnl.lib tidak ditemukan" }
 
           $kmdf = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
 
@@ -54,9 +66,9 @@ jobs:
 
           $cl     = $clItem.FullName
           $link   = Join-Path $clItem.DirectoryName "link.exe"
-          $vcRoot = Split-Path (Split-Path (Split-Path $clItem.DirectoryName))  # ...\VC\Tools\MSVC\<ver>
+          $vcRoot = Split-Path (Split-Path (Split-Path $clItem.DirectoryName))
 
-          Write-Host "Kit:    $kitRoot | WDK: $ver | KMDF: $kmdf"
+          Write-Host "KM: $kmVer | SHARED: $sharedVer | LIB: $libVer | KMDF: $kmdf"
           Write-Host "VCROOT: $vcRoot"
           Write-Host "CL:     $cl"
 
@@ -66,9 +78,9 @@ jobs:
 
           & $cl /nologo /c /kernel /D_ARM64_ /DARM64 /W3 `
             /I"$vcRoot\include" `
-            /I"$kitRoot\Include\$ver\km" `
-            /I"$kitRoot\Include\$ver\shared" `
-            /I"$kitRoot\Include\$ver\km\crt" `
+            /I"$kitRoot\Include\$kmVer\km" `
+            /I"$kitRoot\Include\$sharedVer\shared" `
+            /I"$kitRoot\Include\$kmVer\km\crt" `
             /I"$kitRoot\Include\wdf\kmdf\$kmdf" `
             "$src\tissot_touch.c" "$src\tissot_hw.c" `
             /Fo:"$out\"
@@ -77,7 +89,7 @@ jobs:
 
           & $link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:FxDriverEntry /MACHINE:ARM64 `
             /LIBPATH:"$vcRoot\lib\arm64" `
-            /LIBPATH:"$kitRoot\Lib\$ver\km\arm64" `
+            /LIBPATH:"$kitRoot\Lib\$libVer\km\arm64" `
             /LIBPATH:"$kitRoot\Lib\wdf\kmdf\arm64\$kmdf" `
             ntoskrnl.lib hal.lib wdfldr.lib wdfdriverentry.lib `
             "$out\tissot_touch.obj" "$out\tissot_hw.obj" `
