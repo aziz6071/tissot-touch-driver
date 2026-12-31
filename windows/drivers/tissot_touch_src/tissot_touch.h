@@ -3,6 +3,15 @@
 #include <ntddk.h>
 #include <wdf.h>
 #include <spb.h>
+#include <ntstrsafe.h>
+#define RESHUB_USE_HELPER_ROUTINES
+#include <reshub.h>
+
+#ifndef DECLARE_UNICODE_STRING_SIZE
+#define DECLARE_UNICODE_STRING_SIZE(_var, _size) \
+    WCHAR _var ## _buffer[_size]; \
+    UNICODE_STRING _var = { 0, (_size) * sizeof(WCHAR), _var ## _buffer }
+#endif
 
 #define FTS_I2C_ADDR            0x38
 #define FTS_REG_TD_STATUS       0x02
