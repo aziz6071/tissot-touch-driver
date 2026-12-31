@@ -1,16 +1,16 @@
 name: Build Tissot FT5435 Driver (ARM64)
 
 on:
-  workflow_dispatch:
   push:
-    paths:
-      - 'windows/drivers/tissot_touch_src/**'
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Setup Visual Studio & WDK
         uses: microsoft/setup-msbuild@v2
@@ -19,33 +19,54 @@ jobs:
         shell: pwsh
         run: |
           $kitRoot = "C:\Program Files (x86)\Windows Kits\10"
-          $ver = (Get-ChildItem "$kitRoot\Include" -Directory | Where-Object { $_.Name -match '^10\.0\.' } | Sort-Object Name -Descending | Select-Object -First 1).Name
-          $msvcVer = (Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
-          $cl = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\$msvcVer\bin\Hostx64\arm64\cl.exe"
-          $link = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\$msvcVer\bin\Hostx64\arm64\link.exe"
+          $ver  = (Get-ChildItem "$kitRoot\Include" -Directory | Where-Object { $_.Name -match '^10\.0\.' } | Sort-Object Name -Descending | Select-Object -First 1).Name
           $kmdf = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
 
-          New-Item -ItemType Directory -Force -Path out_driver | Out-Null
+          # Cari compiler MSVC ARM64 secara otomatis (tidak hardcode 2022\Enterprise)
+          $clItem = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Filter "cl.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\Hostx64\\arm64\\cl\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+
+          if (-not $clItem) {
+            throw "Compiler MSVC ARM64 (Hostx64\arm64\cl.exe) tidak ditemukan di runner."
+          }
+
+          $cl   = $clItem.FullName
+          $link = Join-Path $clItem.DirectoryName "link.exe"
+
+          Write-Host "Kit: $kitRoot | SDK: $ver | KMDF: $kmdf"
+          Write-Host "CL:  $cl"
+
+          $src = "windows\drivers\tissot_touch_src"
+          $out = "out"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
 
           & $cl /nologo /c /kernel /D_ARM64_ /DARM64 /D_KERNEL_MODE /W3 `
             /I"$kitRoot\Include\$ver\km" `
             /I"$kitRoot\Include\$ver\shared" `
             /I"$kitRoot\Include\wdf\kmdf\$kmdf" `
-            windows/drivers/tissot_touch_src/tissot_touch.c `
-            windows/drivers/tissot_touch_src/tissot_hw.c `
-            /Fo:out_driver\
+            "$src\tissot_touch.c" "$src\tissot_hw.c" `
+            /Fo:"$out\"
+
+          if ($LASTEXITCODE -ne 0) { throw "Compile gagal dengan exit code $LASTEXITCODE" }
 
           & $link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:FxDriverEntry /MACHINE:ARM64 `
             /LIBPATH:"$kitRoot\Lib\$ver\km\arm64" `
             /LIBPATH:"$kitRoot\Lib\wdf\kmdf\arm64\$kmdf" `
             ntoskrnl.lib hal.lib wdfldr.lib wdfdriverentry.lib `
-            out_driver\tissot_touch.obj out_driver\tissot_hw.obj `
-            /OUT:out_driver\tissot_touch.sys
+            "$out\tissot_touch.obj" "$out\tissot_hw.obj" `
+            /OUT:"$out\tissot_touch.sys"
 
-          Copy-Item windows/drivers/tissot_touch_src/tissot_touch.inf out_driver\
+          if ($LASTEXITCODE -ne 0) { throw "Link gagal dengan exit code $LASTEXITCODE" }
+
+          Copy-Item "$src\tissot_touch.inf" "$out\" -Force
+          Get-ChildItem $out
 
       - name: Upload Driver Artifact
         uses: actions/upload-artifact@v4
         with:
           name: tissot_touch-arm64
-          path: out_driver/
+          path: |
+            out/tissot_touch.sys
+            out/tissot_touch.inf
