@@ -1,10 +1,10 @@
 [Version]
 Signature   = "$WINDOWS NT$"
-Class       = HIDClass
-ClassGuid   = {745a17a0-74d3-11d0-b6fe-00a0c90f57da}
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
 Provider    = %ManufacturerName%
 CatalogFile = tissot_touch.cat
-DriverVer   = 12/31/2026,1.0.0.0
+DriverVer   = 12/31/2026,1.0.1.0
 PnpLockDown = 1
 
 [DestinationDirs]
@@ -41,5 +41,5 @@ ServiceBinary  = %12%\tissot_touch.sys
 [Strings]
 ManufacturerName = "Tissot WOA Community"
 DiskName         = "Tissot FT5435 Touch Driver Disk"
-DeviceDesc       = "FocalTech FT5435 I2C Touch Screen"
+DeviceDesc       = "FocalTech FT5435 I2C Touch Controller"
 ServiceDesc      = "FocalTech FT5435 Touch Driver Service"
