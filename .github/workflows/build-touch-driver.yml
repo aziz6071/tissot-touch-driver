@@ -30,19 +30,21 @@ jobs:
         run: |
           $kitRoot = "C:\Program Files (x86)\Windows Kits\10"
 
-          # Cari versi untuk km\ntddk.h (WDK)
           $kmVer = (Get-ChildItem "$kitRoot\Include" -Directory |
             Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "km\ntddk.h")) } |
             Sort-Object Name -Descending |
             Select-Object -First 1).Name
 
-          # Cari versi untuk shared\ntdef.h (SDK)
           $sharedVer = (Get-ChildItem "$kitRoot\Include" -Directory |
             Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "shared\ntdef.h")) } |
             Sort-Object Name -Descending |
             Select-Object -First 1).Name
 
-          # Cari versi untuk km\arm64\ntoskrnl.lib (Lib WDK)
+          $ucrtVer = (Get-ChildItem "$kitRoot\Include" -Directory |
+            Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "ucrt\corecrt.h")) } |
+            Sort-Object Name -Descending |
+            Select-Object -First 1).Name
+
           $libVer = (Get-ChildItem "$kitRoot\Lib" -Directory |
             Where-Object { $_.Name -match '^10\.0\.' -and (Test-Path (Join-Path $_.FullName "km\arm64\ntoskrnl.lib")) } |
             Sort-Object Name -Descending |
@@ -50,11 +52,11 @@ jobs:
 
           if (-not $kmVer)     { throw "km\ntddk.h tidak ditemukan" }
           if (-not $sharedVer) { throw "shared\ntdef.h tidak ditemukan" }
+          if (-not $ucrtVer)   { throw "ucrt\corecrt.h tidak ditemukan" }
           if (-not $libVer)    { throw "km\arm64\ntoskrnl.lib tidak ditemukan" }
 
           $kmdf = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
 
-          # Cari compiler MSVC ARM64 secara otomatis
           $clItem = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Filter "cl.exe" -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match '\\Hostx64\\arm64\\cl\.exe$' } |
             Sort-Object FullName -Descending |
@@ -68,7 +70,7 @@ jobs:
           $link   = Join-Path $clItem.DirectoryName "link.exe"
           $vcRoot = Split-Path (Split-Path (Split-Path $clItem.DirectoryName))
 
-          Write-Host "KM: $kmVer | SHARED: $sharedVer | LIB: $libVer | KMDF: $kmdf"
+          Write-Host "KM: $kmVer | SHARED: $sharedVer | UCRT: $ucrtVer | LIB: $libVer | KMDF: $kmdf"
           Write-Host "VCROOT: $vcRoot"
           Write-Host "CL:     $cl"
 
@@ -81,6 +83,7 @@ jobs:
             /I"$kitRoot\Include\$kmVer\km" `
             /I"$kitRoot\Include\$sharedVer\shared" `
             /I"$kitRoot\Include\$kmVer\km\crt" `
+            /I"$kitRoot\Include\$ucrtVer\ucrt" `
             /I"$kitRoot\Include\wdf\kmdf\$kmdf" `
             "$src\tissot_touch.c" "$src\tissot_hw.c" `
             /Fo:"$out\"
