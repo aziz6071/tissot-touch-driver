@@ -50,12 +50,16 @@ jobs:
             Sort-Object Name -Descending |
             Select-Object -First 1).Name
 
-          $kmdfInc = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
-
+          # Ambil KMDF LIB dulu (mis. 1.33), lalu samakan KMDF INC dengan versi tersebut
           $kmdfLib = (Get-ChildItem "$kitRoot\Lib\wdf\kmdf\arm64" -Directory |
             Where-Object { Test-Path (Join-Path $_.FullName "wdfldr.lib") } |
             Sort-Object Name -Descending |
             Select-Object -First 1).Name
+
+          $kmdfInc = $kmdfLib
+          if (-not (Test-Path "$kitRoot\Include\wdf\kmdf\$kmdfInc")) {
+            $kmdfInc = (Get-ChildItem "$kitRoot\Include\wdf\kmdf" -Directory | Sort-Object Name -Descending | Select-Object -First 1).Name
+          }
 
           if (-not $kmVer)     { throw "km\ntddk.h tidak ditemukan" }
           if (-not $sharedVer) { throw "shared\ntdef.h tidak ditemukan" }
@@ -85,7 +89,7 @@ jobs:
           $out = "out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
 
-          & $cl /nologo /c /kernel /D_ARM64_ /DARM64 /W3 `
+          & $cl /nologo /c /kernel /GS- /D_ARM64_ /DARM64 /W3 `
             /I"$kitRoot\Include\$kmVer\km\crt" `
             /I"$kitRoot\Include\$kmVer\km" `
             /I"$kitRoot\Include\$sharedVer\shared" `
@@ -97,11 +101,10 @@ jobs:
 
           if ($LASTEXITCODE -ne 0) { throw "Compile gagal dengan exit code $LASTEXITCODE" }
 
-          & $link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:FxDriverEntry /MACHINE:ARM64 `
-            /LIBPATH:"$vcRoot\lib\arm64" `
+          & $link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:FxDriverEntry /MACHINE:ARM64 /NODEFAULTLIB `
             /LIBPATH:"$kitRoot\Lib\$libVer\km\arm64" `
             /LIBPATH:"$kitRoot\Lib\wdf\kmdf\arm64\$kmdfLib" `
-            ntoskrnl.lib hal.lib wdfldr.lib wdfdriverentry.lib `
+            ntoskrnl.lib hal.lib wdfldr.lib wdfdriverentry.lib BufferOverflowFastFailK.lib `
             "$out\tissot_touch.obj" "$out\tissot_hw.obj" `
             /OUT:"$out\tissot_touch.sys"
 
