@@ -25,7 +25,7 @@ jobs:
             Write-Host "WDK sudah ter-install."
           }
 
-      - name: Locate WDK and Compile ARM64 Driver
+      - name: Locate WDK, Compile and Sign ARM64 Driver
         shell: pwsh
         run: |
           $kitRoot = "C:\Program Files (x86)\Windows Kits\10"
@@ -50,7 +50,6 @@ jobs:
             Sort-Object Name -Descending |
             Select-Object -First 1).Name
 
-          # Ambil KMDF LIB dulu (mis. 1.33), lalu samakan KMDF INC dengan versi tersebut
           $kmdfLib = (Get-ChildItem "$kitRoot\Lib\wdf\kmdf\arm64" -Directory |
             Where-Object { Test-Path (Join-Path $_.FullName "wdfldr.lib") } |
             Sort-Object Name -Descending |
@@ -65,7 +64,7 @@ jobs:
           if (-not $sharedVer) { throw "shared\ntdef.h tidak ditemukan" }
           if (-not $ucrtVer)   { throw "ucrt\corecrt.h tidak ditemukan" }
           if (-not $libVer)    { throw "km\arm64\ntoskrnl.lib tidak ditemukan" }
-          if (-not $kmdfLib)   { throw "wdfldr.lib ARM64 tidak ditemukan di $kitRoot\Lib\wdf\kmdf\arm64" }
+          if (-not $kmdfLib)   { throw "wdfldr.lib ARM64 tidak ditemukan" }
 
           $clItem = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Filter "cl.exe" -Recurse -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match '\\Hostx64\\arm64\\cl\.exe$' } |
@@ -80,15 +79,11 @@ jobs:
           $link   = Join-Path $clItem.DirectoryName "link.exe"
           $vcRoot = Split-Path (Split-Path (Split-Path $clItem.DirectoryName))
 
-          Write-Host "KM: $kmVer | SHARED: $sharedVer | UCRT: $ucrtVer | LIB: $libVer"
-          Write-Host "KMDF INC: $kmdfInc | KMDF LIB: $kmdfLib"
-          Write-Host "VCROOT: $vcRoot"
-          Write-Host "CL:     $cl"
-
           $src = "windows\drivers\tissot_touch_src"
           $out = "out"
           New-Item -ItemType Directory -Force -Path $out | Out-Null
 
+          # 1. Compile
           & $cl /nologo /c /kernel /GS- /D_ARM64_ /DARM64 /W3 `
             /I"$kitRoot\Include\$kmVer\km\crt" `
             /I"$kitRoot\Include\$kmVer\km" `
@@ -98,19 +93,50 @@ jobs:
             /I"$kitRoot\Include\$ucrtVer\ucrt" `
             "$src\tissot_touch.c" "$src\tissot_hw.c" `
             /Fo:"$out\"
-
           if ($LASTEXITCODE -ne 0) { throw "Compile gagal dengan exit code $LASTEXITCODE" }
 
+          # 2. Link
           & $link /nologo /DRIVER /SUBSYSTEM:NATIVE /ENTRY:FxDriverEntry /MACHINE:ARM64 /NODEFAULTLIB `
             /LIBPATH:"$kitRoot\Lib\$libVer\km\arm64" `
             /LIBPATH:"$kitRoot\Lib\wdf\kmdf\arm64\$kmdfLib" `
             ntoskrnl.lib hal.lib wdfldr.lib wdfdriverentry.lib BufferOverflowFastFailK.lib `
             "$out\tissot_touch.obj" "$out\tissot_hw.obj" `
             /OUT:"$out\tissot_touch.sys"
-
           if ($LASTEXITCODE -ne 0) { throw "Link gagal dengan exit code $LASTEXITCODE" }
 
-          Copy-Item "$src\tissot_touch.inf" "$out\" -Force
+          # 3. Copy INF & pastikan ada CatalogFile=tissot_touch.cat
+          $infPath = "$out\tissot_touch.inf"
+          Copy-Item "$src\tissot_touch.inf" $infPath -Force
+          $infContent = Get-Content $infPath -Raw
+          if ($infContent -notmatch 'CatalogFile\s*=') {
+            $infContent = $infContent -replace '(\[Version\])', "`$1`r`nCatalogFile=tissot_touch.cat"
+            Set-Content -Path $infPath -Value $infContent -Encoding Ascii
+          }
+
+          # 4. Generate .cat menggunakan inf2cat
+          $inf2cat = Get-ChildItem "$kitRoot\bin" -Filter "inf2cat.exe" -Recurse -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $inf2cat) { throw "inf2cat.exe tidak ditemukan di $kitRoot\bin" }
+          & $inf2cat.FullName /driver:"$out" /os:10_VB_ARM64
+          if ($LASTEXITCODE -ne 0) { throw "inf2cat gagal dengan exit code $LASTEXITCODE" }
+
+          # 5. Buat Self-Signed Cert & Sign .sys serta .cat
+          $signtool = Get-ChildItem "$kitRoot\bin" -Filter "signtool.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe tidak ditemukan di $kitRoot\bin" }
+
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=TissotTest" -CertStoreLocation "Cert:\CurrentUser\My" -HashAlgorithm SHA256
+          Export-Certificate -Cert $cert -FilePath "$out\tissot_test.cer" -Force | Out-Null
+
+          & $signtool.FullName sign /v /s My /n "TissotTest" /fd SHA256 "$out\tissot_touch.sys"
+          if ($LASTEXITCODE -ne 0) { throw "Sign .sys gagal dengan exit code $LASTEXITCODE" }
+
+          & $signtool.FullName sign /v /s My /n "TissotTest" /fd SHA256 "$out\tissot_touch.cat"
+          if ($LASTEXITCODE -ne 0) { throw "Sign .cat gagal dengan exit code $LASTEXITCODE" }
+
           Get-ChildItem $out
 
       - name: Upload Driver Artifact
@@ -120,3 +146,5 @@ jobs:
           path: |
             out/tissot_touch.sys
             out/tissot_touch.inf
+            out/tissot_touch.cat
+            out/tissot_test.cer
